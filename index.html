@@ -447,8 +447,18 @@ footer { position:relative; z-index:1; text-align:center; padding:3rem 1.5rem; b
 <div class="toast" id="toast"></div>
 
 <script>
-// ===== CONFIG: paste your Colab tunnel URL here each session =====
-const API_BASE = "https://shallot-grafting-backtrack.ngrok-free.dev";
+// Kaggle serves this page through the same ngrok URL as its API, so the
+// backend address changes automatically when a Kaggle session is restarted.
+const API_BASE = window.location.origin;
+// ngrok's free browser interstitial can otherwise be mistaken for API JSON.
+// The top-level page may show a one-time "Visit Site" screen; API requests
+// carry the bypass header automatically after the page loads.
+const _soundbiteFetch = window.fetch.bind(window);
+window.fetch = (input, init = {}) => {
+  const headers = new Headers(init.headers || {});
+  headers.set('ngrok-skip-browser-warning', '1');
+  return _soundbiteFetch(input, { ...init, headers });
+};
 
 
 // ===== SECTION DIVIDERS =====
@@ -556,25 +566,34 @@ function removeStagingFile(id){
 }
 
 const voiceAddInput=document.getElementById('voice-add-input');
-voiceAddInput.addEventListener('change',e=>{
-  if(state.addingToVoiceId) addToVoice(state.addingToVoiceId,e.target.files);
+voiceAddInput.addEventListener('change',async e=>{
+  const voiceId=state.addingToVoiceId;
+  state.addingToVoiceId=null;
+  if(voiceId&&e.target.files.length) await addToVoice(voiceId,e.target.files);
   voiceAddInput.value='';
 });
 function triggerAddToVoice(vid){state.addingToVoiceId=vid;voiceAddInput.click();}
 
-function addToVoice(vid,files){
-  const v=state.voices.find(x=>x.id===vid); if(!v) return;
-  let added=0;
-  Array.from(files).forEach(f=>{
-    if(!isAudio(f)){showToast('⚠ '+f.name+' — unsupported');return;}
-    if(v.recordings.find(r=>r.name===f.name)){showToast(f.name+' already in '+v.name);return;}
-    const rec={id:'r'+Date.now()+Math.random().toString(36).slice(2,4),name:f.name,size:f.size,url:URL.createObjectURL(f)};
-    v.recordings.push(rec);
-    state.lectures.push({id:'l'+Date.now()+Math.random().toString(36).slice(2,4),name:f.name,url:rec.url,voiceName:v.name,icon:randIcon(),time:'just now'});
-    added++;
-  });
-  if(added){v.meta=v.recordings.length+' recording'+(v.recordings.length!==1?'s':'')+' · cloned';renderVoices();renderLectures();updateStats();showToast('✓ added '+added+' to '+v.name);}
+async function addToVoice(vid,files){
+  const v=state.voices.find(x=>x.id===vid);
+  if(!v||!v.voiceId)return;
+  const uploads=Array.from(files).filter(isAudio);
+  if(!uploads.length){showToast('add an audio recording first');return;}
+  const form=new FormData();
+  uploads.forEach(f=>form.append('files',f,f.name));
+  try{
+    const res=await fetch(API_BASE+'/api/voices/'+encodeURIComponent(v.voiceId)+'/append',{method:'POST',body:form});
+    if(!res.ok)throw new Error((await res.text()).slice(0,250));
+    const result=await res.json();
+    await restoreSavedVoices();
+    renderLectures();
+    showToast('✓ added '+result.files_added+' recording'+(result.files_added===1?'':'s')+' to '+v.name);
+  }catch(e){
+    console.error('could not add recordings:',e);
+    showToast('could not add recordings — '+e.message);
+  }
 }
+
 
 // ===== CREATE VOICE (clones via backend, with consent gate) =====
 async function createVoice(){
@@ -610,34 +629,39 @@ async function createVoice(){
   state.stagingFiles.forEach(f => form.append('files', f.file, f.name));
 
   let voiceId = null;
+  let cloneResult = null;
   try {
-    const res = await fetch(API_BASE + '/api/clone', { method: 'POST', body: form, headers: { 'ngrok-skip-browser-warning': '1' } });
+    const res = await fetch(API_BASE + '/api/clone', { method: 'POST', body: form });
     if(!res.ok) throw new Error('HTTP ' + res.status + ' — ' + (await res.text()).slice(0, 300));
-    voiceId = (await res.json()).voice_id;
+    cloneResult = await res.json();
+    voiceId = cloneResult.voice_id;
+    if(!voiceId) throw new Error('Backend did not return a voice ID.');
   } catch(e) {
     console.error('clone failed:', e);
     // A thrown TypeError means the request never reached a server at all:
-    // tunnel down, wrong API_BASE, or the browser blocked it.
+    // service is stopped, misconfigured, or unreachable.
     const reachable = await pingBackend();
     if (!reachable) {
-      showToast('✗ backend unreachable — is the Colab cell still running?');
+      showToast('✗ TTS server unreachable — check the hosted GPU service.');
     } else {
       showToast('✗ ' + e.message);
     }
     return;
   }
 
-  const recs = state.stagingFiles.slice();
-  const v = {
-    id:'v'+Date.now(), name, source, prompt, tags, initials,
-    voiceId,
-    recordings:recs,
-    meta: recs.length+' recording'+(recs.length!==1?'s':'')+' · cloned',
-    active: state.voices.length===0, expanded:false
-  };
-  state.voices.push(v);
-  recs.forEach(f=>state.lectures.push({id:'l'+Date.now()+Math.random().toString(36).slice(2,4),name:f.name,url:f.url,voiceName:name,icon:randIcon(),time:'just now'}));
-  renderVoices(); renderLectures(); resetForm(); updateStats();
+  const referenceUrl = API_BASE + '/api/voices/' + encodeURIComponent(voiceId) + '/reference';
+  state.lectures.push({
+    id:'l'+Date.now()+Math.random().toString(36).slice(2,4),
+    name:name+' reference sample', url:referenceUrl, voiceName:name,
+    icon:randIcon(), time:'just now'
+  });
+  try {
+    await restoreSavedVoices(voiceId);
+  } catch(e) {
+    console.error('voice was created but the saved list could not refresh:', e);
+    showToast('voice created; refresh the page if it does not appear');
+  }
+  renderLectures(); resetForm(); updateStats();
   showToast('✓ voice "'+name+'" cloned & ready');
 }
 
@@ -671,9 +695,12 @@ function renderVoices(){
       +(v.recordings.length===0
           ?'<div style="font-size:12px;color:var(--text3);padding:4px 0">no recordings yet</div>'
           :v.recordings.map(function(r){
-              return '<div class="ef-item"><span style="font-size:14px">♪</span><span class="ef-name">'+esc(r.name)+'</span><span style="font-size:11px;color:var(--text3)">'+fmtSize(r.size)+'</span><button class="ef-btn" onclick="playAudio(\''+r.url+'\',\''+esc(r.name)+'\')">▶</button><button class="ef-btn" onclick="removeRec(\''+v.id+'\',\''+r.id+'\')">✕</button></div>';
+              return '<div class="ef-item"><span style="font-size:14px">♪</span><span class="ef-name">'+esc(r.name)+'</span><span style="font-size:11px;color:var(--text3)">'+fmtSize(r.size)+'</span><button class="ef-btn" onclick="playVoiceRecording(\''+v.id+'\',\''+r.id+'\')">▶</button>'+(r.persisted?'':'<button class="ef-btn" onclick="removeRec(\''+v.id+'\',\''+r.id+'\')">✕</button>')+'</div>';
             }).join(''))
       +'</div>'
+      +(v.persisted
+        ?'<div style="font-size:11px;color:var(--text3);padding:8px 2px">reference sample saved on server</div>'
+        : '')
       +'<div class="mini-upload" onclick="triggerAddToVoice(\''+v.id+'\')"><span style="font-size:16px">+</span><span>add more recordings</span></div>'
       +'<div style="display:flex;gap:8px;margin-top:12px">'
       +'<button class="btn-ghost-sm" onclick="setActive(\''+v.id+'\');event.stopPropagation()">set active</button>'
@@ -684,10 +711,26 @@ function renderVoices(){
 }
 
 function toggleExpand(id){const v=state.voices.find(x=>x.id===id);if(v)v.expanded=!v.expanded;renderVoices();}
-function setActive(id){state.voices.forEach(v=>v.active=v.id===id);renderVoices();showToast('voice set as active');}
-function deleteVoice(id){
+function setActive(id){state.voices.forEach(v=>v.active=v.id===id);try{localStorage.setItem('soundbite-active-voice',id);}catch(e){}renderVoices();showToast('voice set as active');}
+async function deleteVoice(id){
   const i=state.voices.findIndex(v=>v.id===id);
-  if(i>-1){const n=state.voices[i].name;state.voices[i].recordings.forEach(r=>URL.revokeObjectURL(r.url));state.voices.splice(i,1);if(state.voices.length&&!state.voices.find(v=>v.active))state.voices[0].active=true;renderVoices();updateStats();showToast('deleted "'+n+'"');}
+  if(i<0)return;
+  const v=state.voices[i];
+  if(v.voiceId){
+    try{
+      const res=await fetch(API_BASE+'/api/voices/'+encodeURIComponent(v.voiceId),{method:'DELETE'});
+      if(!res.ok)throw new Error((await res.text()).slice(0,200));
+    }catch(e){showToast('could not delete voice — '+e.message);return;}
+  }
+  const n=v.name;
+  v.recordings.forEach(r=>{if(!r.persisted)URL.revokeObjectURL(r.url);});
+  state.voices.splice(i,1);
+  if(state.voices.length&&!state.voices.find(x=>x.active))state.voices[0].active=true;
+  if(v.voiceId){
+    const referenceUrl=API_BASE+'/api/voices/'+encodeURIComponent(v.voiceId)+'/reference';
+    state.lectures=state.lectures.filter(l=>l.url!==referenceUrl);
+  }
+  renderVoices();renderLectures();updateStats();showToast('deleted "'+n+'"');
 }
 function removeRec(vid,rid){
   const v=state.voices.find(x=>x.id===vid);if(!v)return;
@@ -702,7 +745,7 @@ function renderLectures(){
   const c=document.getElementById('lecture-list');
   if(!state.lectures.length){c.innerHTML='<div class="empty-state">no lectures yet</div>';return;}
   c.innerHTML=state.lectures.map(function(l){
-    return '<div class="lecture-item"><div class="lec-icon">'+l.icon+'</div><div class="lec-info"><div class="lec-name">'+esc(l.name)+'</div><div class="lec-sub">voice: '+esc(l.voiceName)+' · '+l.time+'</div></div><div class="lec-actions"><button class="btn-ghost-sm" onclick="playAudio(\''+l.url+'\',\''+esc(l.name)+'\')">▶ play</button><button class="btn-save-sm" onclick="openModal(\''+l.id+'\')">save to voice</button></div></div>';
+    return '<div class="lecture-item"><div class="lec-icon">'+l.icon+'</div><div class="lec-info"><div class="lec-name">'+esc(l.name)+'</div><div class="lec-sub">voice: '+esc(l.voiceName)+' · '+l.time+'</div></div><div class="lec-actions"><button class="btn-ghost-sm" onclick="playLecture(\''+l.id+'\')">▶ play</button>'+(l.canSave===false?'':'<button class="btn-save-sm" onclick="openModal(\''+l.id+'\')">save to voice</button>')+'</div></div>';
   }).join('');
 }
 
@@ -717,7 +760,7 @@ function renderModalVoices(){
   const list=document.getElementById('modal-voice-list');
   if(!state.voices.length){list.innerHTML='<div class="empty-state" style="padding:1rem 0">no voices yet</div>';return;}
   list.innerHTML=state.voices.map(function(v){
-    return '<div class="vsi '+(state.selectedModalVoice===v.id?'chosen':'')+'" onclick="selModal(\''+v.id+'\')"><div class="v-avatar" style="width:34px;height:34px;font-size:11px">'+esc(v.initials)+'</div><div><div class="vs-name">'+esc(v.name)+'</div><div class="vs-meta">'+v.recordings.length+' recordings</div></div><div class="radio"></div></div>';
+    return '<div class="vsi '+(state.selectedModalVoice===v.id?'chosen':'')+'" onclick="selModal(\''+v.id+'\')"><div class="v-avatar" style="width:34px;height:34px;font-size:11px">'+esc(v.initials)+'</div><div><div class="vs-name">'+esc(v.name)+'</div><div class="vs-meta">'+(v.recordingCount||v.recordings.length)+' recordings</div></div><div class="radio"></div></div>';
   }).join('');
 }
 function selModal(id){state.selectedModalVoice=id;renderModalVoices();}
@@ -729,9 +772,48 @@ function saveToVoice(){
   document.getElementById('modal').style.display='none';
 }
 
+function playVoiceRecording(voiceId, recordingId){
+  const voice=state.voices.find(v=>v.id===voiceId);
+  const recording=voice&&voice.recordings.find(r=>r.id===recordingId);
+  if(recording)playAudio(recording.url,recording.name);
+}
+function playLecture(lectureId){
+  const lecture=state.lectures.find(item=>item.id===lectureId);
+  if(lecture)playAudio(lecture.url,lecture.name);
+}
+
+async function restoreSavedVoices(preferredActiveId=null){
+  const res=await fetch(API_BASE+'/api/voices');
+  if(!res.ok)throw new Error('HTTP '+res.status+' — '+(await res.text()).slice(0,200));
+  const payload=await res.json();
+  const saved=Array.isArray(payload.voices)?payload.voices:[];
+  let activeId=preferredActiveId;
+  if(!activeId){
+    try{activeId=localStorage.getItem('soundbite-active-voice');}catch(e){}
+  }
+  state.voices=saved.map(function(v){
+    const count=Math.max(1,Number(v.files_used)||1);
+    const referenceUrl=API_BASE+'/api/voices/'+encodeURIComponent(v.voice_id)+'/reference';
+    return {
+      id:v.voice_id,voiceId:v.voice_id,name:v.name,source:v.source||'',prompt:v.prompt||'',
+      tags:Array.isArray(v.tags)?v.tags:[],initials:(v.name||'?').split(' ').map(w=>w[0]).join('').toUpperCase().slice(0,2),
+      recordings:[{id:'reference',name:'combined reference sample',size:Number(v.reference_size)||0,url:referenceUrl,persisted:true}],
+      recordingCount:count,meta:count+' recording'+(count===1?'':'s')+' · saved',
+      active:v.voice_id===activeId,expanded:false,persisted:true
+    };
+  });
+  if(state.voices.length&&!state.voices.some(v=>v.active))state.voices[0].active=true;
+  state.lectures=saved.map(function(v){
+    return {id:'saved-'+v.voice_id,name:(v.name||'Voice')+' reference sample',
+      url:API_BASE+'/api/voices/'+encodeURIComponent(v.voice_id)+'/reference',
+      voiceName:v.name||'Voice',icon:randIcon(),time:'saved',voiceId:v.voice_id,canSave:false};
+  });
+  renderVoices();renderLectures();updateStats();
+}
+
 // ===== UTILS =====
 function updateStats(){
-  const total=state.voices.reduce((a,v)=>a+v.recordings.length,0)+state.stagingFiles.length;
+  const total=state.voices.reduce((a,v)=>a+(v.recordingCount||v.recordings.length),0)+state.stagingFiles.length;
   document.getElementById('stat-voices').textContent=state.voices.length;
   document.getElementById('stat-files').textContent=total+state.lectures.length;
 }
@@ -749,7 +831,7 @@ function showToast(msg){const t=document.getElementById('toast');t.textContent=m
 // cheapest route on the backend and loads no models.
 async function pingBackend(){
   try {
-    const r = await fetch(API_BASE + '/health', { headers: { 'ngrok-skip-browser-warning': '1' } });
+    const r = await fetch(API_BASE + '/health');
     if (!r.ok) return false;
     const h = await r.json();
     console.log('backend health:', h);
@@ -758,7 +840,7 @@ async function pingBackend(){
 }
 function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 
-// ===== TTS via Colab backend =====
+// ===== TTS via persistent GPU backend =====
 const ttsInput   = document.getElementById('tts-input');
 const ttsPlayBtn = document.getElementById('tts-play-btn');
 const ttsStatus  = document.getElementById('tts-status');
@@ -797,8 +879,7 @@ async function synthChunk(chunk, voiceId) {
   form.append('chunk', chunk);
   form.append('voice_id', voiceId);
   const res = await fetch(API_BASE + '/api/synthesize', {
-    method: 'POST', body: form,
-    headers: { 'ngrok-skip-browser-warning': '1' }
+    method: 'POST', body: form
   });
   if (!res.ok) throw new Error(await res.text());
   return res.blob();
@@ -858,8 +939,7 @@ ttsPlayBtn.addEventListener('click', async () => {
         rForm.append('text', text);
         rForm.append('voice_id', voiceId);
         const rRes = await fetch(API_BASE + '/api/rewrite', {
-          method: 'POST', body: rForm,
-          headers: { 'ngrok-skip-browser-warning': '1' }
+          method: 'POST', body: rForm
         });
         if (!rRes.ok) throw new Error('rewrite failed: ' + (await rRes.text()));
         inputText = (await rRes.json()).text || text;
@@ -873,8 +953,7 @@ ttsPlayBtn.addEventListener('click', async () => {
     const cForm = new FormData();
     cForm.append('text', inputText);
     const cRes = await fetch(API_BASE + '/api/chunks', {
-      method: 'POST', body: cForm,
-      headers: { 'ngrok-skip-browser-warning': '1' }
+      method: 'POST', body: cForm
     });
     if (!cRes.ok) throw new Error(await cRes.text());
     const chunkList = (await cRes.json()).chunks;
@@ -896,6 +975,7 @@ ttsPlayBtn.addEventListener('click', async () => {
     ttsPlayBtn.textContent = '▶ play';
   }
 });
+restoreSavedVoices().catch(e=>console.error('could not restore saved voices:',e));
 </script>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -984,8 +1064,7 @@ async function extractImage(file) {
   const form = new FormData();
   form.append('files', file, file.name);
   const res = await fetch(API_BASE + '/api/ocr', {
-    method: 'POST', body: form,
-    headers: { 'ngrok-skip-browser-warning': '1' }
+    method: 'POST', body: form
   });
   if (!res.ok) throw new Error(await res.text());
   const data = await res.json();
