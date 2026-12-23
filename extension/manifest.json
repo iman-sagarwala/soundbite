@@ -3,10 +3,13 @@
   "name": "Soundbite Reader",
   "version": "0.1.0",
   "description": "Read highlighted webpage text through an open Soundbite tab.",
-  "permissions": ["storage", "tabs"],
+  "permissions": ["storage", "tabs", "offscreen"],
+  "background": {
+    "service_worker": "background.js"
+  },
   "host_permissions": ["https://*/*", "http://*/*"],
   "action": {
-    "default_title": "Read with Soundbite",
+    "default_title": "Soundbite Reader",
     "default_popup": "popup.html"
   },
   "content_scripts": [
