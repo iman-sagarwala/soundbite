@@ -1,0 +1,43 @@
+name: Sync to Hugging Face Space
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out GitHub repository
+        uses: actions/checkout@v6
+
+      - name: Sync files to Hugging Face
+        uses: huggingface/hub-sync@v0.4.0
+        with:
+          github_repo_id: ${{ github.repository }}
+          huggingface_repo_id: reSounding/soundbite
+          hf_token: ${{ secrets.HF_TOKEN }}
+          repo_type: spacename: Sync to Hugging Face Space
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out GitHub repository
+        uses: actions/checkout@v6
+
+      - name: Sync files to Hugging Face
+        uses: huggingface/hub-sync@v0.4.0
+        with:
+          github_repo_id: ${{ github.repository }}
+          huggingface_repo_id: YOUR_HF_USERNAME/soundbite
+          hf_token: ${{ secrets.HF_TOKEN }}
+          repo_type: space
