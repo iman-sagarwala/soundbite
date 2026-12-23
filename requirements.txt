@@ -1,0 +1,12 @@
+--extra-index-url https://download.pytorch.org/whl/cu124
+torch
+qwen-tts
+fastapi
+gradio
+uvicorn[standard]
+python-multipart
+soundfile
+librosa
+openai-whisper
+Pillow
+anthropic
