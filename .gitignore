@@ -1,0 +1,9 @@
+data/
+__pycache__/
+*.py[cod]
+.env
+*.wav
+*.mp3
+*.m4a
+hf-cache/
+torch-cache/
