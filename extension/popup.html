@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Soundbite Reader</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { width: 320px; margin: 0; padding: 16px; background: #0d1117; color: #eef2f7; font: 13px system-ui, sans-serif; }
+    h1 { font-size: 16px; margin: 0 0 5px; }
+    p { color: #9ca3af; line-height: 1.4; margin: 0 0 14px; }
+    label { display: block; color: #9ca3af; font-size: 11px; margin: 12px 0 5px; }
+    input { width: 100%; border: 1px solid #303846; border-radius: 7px; padding: 8px; background: #151b24; color: #eef2f7; }
+    button { width: 100%; border: 1px solid #3b4658; border-radius: 7px; padding: 9px 10px; margin-top: 8px; background: #18202b; color: #eef2f7; cursor: pointer; text-align: left; }
+    button:hover { background: #222c3a; }
+    button.primary { background: #eef2f7; color: #111827; border-color: #eef2f7; text-align: center; font-weight: 650; }
+    button.voice { display: flex; justify-content: space-between; align-items: center; }
+    .voice-meta { color: #9ca3af; font-size: 11px; }
+    #status { min-height: 18px; color: #9ca3af; margin-top: 10px; line-height: 1.35; }
+    .section { border-top: 1px solid #252d39; margin-top: 15px; padding-top: 12px; }
+    .empty { color: #9ca3af; padding: 8px 0; }
+  </style>
+</head>
+<body>
+  <h1>Soundbite Reader</h1>
+  <p>Highlight text on a webpage, choose a saved voice, and Soundbite will read it through your open GPU tab.</p>
+
+  <label for="soundbite-url">Soundbite tab URL</label>
+  <input id="soundbite-url" type="url" placeholder="https://your-space.hf.space">
+  <button id="save-url" class="primary">save Soundbite URL</button>
+
+  <div class="section">
+    <button id="refresh">refresh saved voices</button>
+    <div id="voices"><div class="empty">save your Soundbite URL, then refresh</div></div>
+  </div>
+  <div id="status"></div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
