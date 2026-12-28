@@ -720,6 +720,10 @@ def _normalize_math_for_speech(text: str) -> str:
     """Turn common OCR LaTeX and math glyphs into pronounceable text."""
     value = str(text or "")
 
+    # A hyphen at the end of a scanned line is usually a word-wrap artifact:
+    # inter-\nnational -> international. A hyphen inside a word stays intact.
+    value = re.sub(r"(?<=[A-Za-z])-\s*\n\s*(?=[a-z])", "", value)
+
     def decimal_to_speech(match):
         whole = match.group(1)
         digits = " ".join(match.group(2))
@@ -777,10 +781,57 @@ def _normalize_math_for_speech(text: str) -> str:
         value,
     )
 
+    # Only interpret hyphens as mathematical minus signs on lines that already
+    # look mathematical. Plain prose such as "inter-national" is preserved.
+    def format_math_line(line):
+        if re.search(
+            r"(?:=|subscript|squared|power of|less than|greater than|divided by)",
+            line,
+            re.I,
+        ):
+            return re.sub(r"(?<=\w)\s+-\s+(?=\w)", " minus ", line)
+        return line
+
+    def format_nonmath_line(line):
+        # A year/page range is read as "to", not as a hyphen or minus sign.
+        line = re.sub(
+            r"\b((?:19|20)\d{2})\s*[-–]\s*((?:19|20)\d{2})\b",
+            r"\1 to \2",
+            line,
+        )
+        line = re.sub(
+            r"\b(pages?|chapters?|sections?|pp?\.)\s+(\d+)\s*[-–]\s*(\d+)\b",
+            r"\1 \2 to \3",
+            line,
+            flags=re.I,
+        )
+
+        # A spaced hyphen between clauses or parenthetical information is an
+        # OCR version of a dash. Keep it as punctuation so TTS pauses naturally.
+        line = re.sub(r"\s*--+\s*", " — ", line)
+        line = re.sub(r"\s+-\s+", " — ", line)
+        line = re.sub(r"\s*[—]\s*", " — ", line)
+        return line
+
+    formatted_lines = []
+    for line in value.splitlines():
+        if re.search(
+            r"(?:=|subscript|squared|power of|less than|greater than|divided by)",
+            line,
+            re.I,
+        ):
+            formatted_lines.append(format_math_line(line))
+        else:
+            formatted_lines.append(format_nonmath_line(line))
+    value = "\n".join(formatted_lines)
+
     for command, spoken in sorted(
         _LATEX_SPEECH.items(), key=lambda item: -len(item[0])
     ):
         value = re.sub(r"\\" + re.escape(command) + r"\b", spoken, value)
+
+    # In ordinary prose, and/or is read as two words rather than as a symbol.
+    value = re.sub(r"\band/or\b", "and or", value, flags=re.I)
 
     # Strip any remaining LaTeX command without allowing a raw backslash or a
     # command name such as "varepsilon" to reach the TTS model.
@@ -2003,6 +2054,14 @@ _restore()
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("backend:app", host="0.0.0.0", port=PORT, workers=1)
+
+
+
+
+
+
+
+
 
 
 
