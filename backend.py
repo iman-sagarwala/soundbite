@@ -748,9 +748,9 @@ value = re.sub(
 
     # Remove delimiters first, then expand the structures most likely to come
     # from OCR of a textbook or worksheet.
-    value = value.replace("$$", " ").replace("$", " ")
-    value = re.sub(r"\\text\s*\{([^{}]*)\}", r"\1", value)
-    value = re.sub(
+value = value.replace("$$", " ").replace("$", " ")
+value = re.sub(r"\\text\s*\{([^{}]*)\}", r"\1", value)
+value = re.sub(
     r"\\frac\s*\{1\}\s*\{2\}\s*([A-Za-z])",
     r"one half times \1",
     value
@@ -767,13 +767,13 @@ value = re.sub(
     r"\1 over \2",
     value
 )
-    value = re.sub(r"\\sqrt\s*\{([^{}]*)\}", r"square root of \1", value)
-    value = re.sub(r"([A-Za-z])_\{?([A-Za-z0-9+\-]+)\}?", r"\1 subscript \2", value)
-    value = re.sub(r"([A-Za-z0-9])\^\{?2\}?", r"\1 squared", value)
-    value = re.sub(r"([A-Za-z0-9])\^\{?([+\-]?[0-9]+)\}?", r"\1 to the power of \2", value)
+value = re.sub(r"\\sqrt\s*\{([^{}]*)\}", r"square root of \1", value)
+value = re.sub(r"([A-Za-z])_\{?([A-Za-z0-9+\-]+)\}?", r"\1 subscript \2", value)
+value = re.sub(r"([A-Za-z0-9])\^\{?2\}?", r"\1 squared", value)
+value = re.sub(r"([A-Za-z0-9])\^\{?([+\-]?[0-9]+)\}?", r"\1 to the power of \2", value)
 
-    for command, spoken in sorted(_LATEX_SPEECH.items(), key=lambda item: -len(item[0])):
-        value = re.sub(r"\\" + re.escape(command) + r"\b", spoken, value)
+for command, spoken in sorted(_LATEX_SPEECH.items(), key=lambda item: -len(item[0])):
+    value = re.sub(r"\\" + re.escape(command) + r"\b", spoken, value)
 
     # Strip any remaining LaTeX command without allowing a raw backslash or a
     # command name such as "varepsilon" to reach the TTS model.
