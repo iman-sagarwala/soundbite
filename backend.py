@@ -721,9 +721,9 @@ def _normalize_math_for_speech(text: str) -> str:
     value = str(text or "")
 
     def decimal_to_speech(match):
-    whole = match.group(1)
-    digits = " ".join(match.group(2))
-    return f"{whole} point {digits}"
+        whole = match.group(1)
+        digits = " ".join(match.group(2))
+        return f"{whole} point {digits}"
 
 
 def division_to_speech(match):
