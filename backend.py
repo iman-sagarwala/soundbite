@@ -744,6 +744,25 @@ def _normalize_math_for_speech(text: str) -> str:
     value = value.replace("|", " ")
     value = re.sub(r"[ \t]+", " ", value)
     value = re.sub(r"\n{3,}", "\n\n", value)
+    symbols = {
+    "≤": " less than or equal to ",
+    "≥": " greater than or equal to ",
+    "≠": " not equal to ",
+    "∞": " infinity ",
+    "½": " one half ",
+    "⅜": " three eighths ",
+    "§": " section ",
+    "©": " copyright ",
+    "™": " trademark ",
+}
+
+    for symbol, spoken in symbols.items():
+        text = text.replace(symbol, spoken)
+    text = text.replace(r"\varepsilon", "epsilon")
+    text = text.replace(r"\Delta", "delta")
+    text = text.replace(r"\lambda", "lambda")
+    text = text.replace(r"\leq", "less than or equal to")
+    text = text.replace(r"\infty", "infinity")
     return value.strip()
 
 
