@@ -720,11 +720,53 @@ def _normalize_math_for_speech(text: str) -> str:
     """Turn common OCR LaTeX and math glyphs into pronounceable text."""
     value = str(text or "")
 
+    def decimal_to_speech(match):
+    whole = match.group(1)
+    digits = " ".join(match.group(2))
+    return f"{whole} point {digits}"
+
+
+def division_to_speech(match):
+    left = match.group(1)
+    right = match.group(2)
+    return f"{left} divided by {right}"
+
+
+# 0.63636 -> zero point six three six three six
+value = re.sub(
+    r"(?<![\w.])(-?\d+)\.(\d+)(?![\w.])",
+    decimal_to_speech,
+    value
+)
+
+# 7 / 11 -> 7 divided by 11
+value = re.sub(
+    r"(?<![\w/])(-?\d+)\s*/\s*(-?\d+)(?![\w/])",
+    division_to_speech,
+    value
+)
+
     # Remove delimiters first, then expand the structures most likely to come
     # from OCR of a textbook or worksheet.
     value = value.replace("$$", " ").replace("$", " ")
     value = re.sub(r"\\text\s*\{([^{}]*)\}", r"\1", value)
-    value = re.sub(r"\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", r"\1 over \2", value)
+    value = re.sub(
+    r"\\frac\s*\{1\}\s*\{2\}\s*([A-Za-z])",
+    r"one half times \1",
+    value
+)
+
+value = re.sub(
+    r"\\frac\s*\{1\}\s*\{2\}",
+    "one half",
+    value
+)
+
+value = re.sub(
+    r"\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}",
+    r"\1 over \2",
+    value
+)
     value = re.sub(r"\\sqrt\s*\{([^{}]*)\}", r"square root of \1", value)
     value = re.sub(r"([A-Za-z])_\{?([A-Za-z0-9+\-]+)\}?", r"\1 subscript \2", value)
     value = re.sub(r"([A-Za-z0-9])\^\{?2\}?", r"\1 squared", value)
