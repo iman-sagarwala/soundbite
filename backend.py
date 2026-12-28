@@ -725,86 +725,82 @@ def _normalize_math_for_speech(text: str) -> str:
         digits = " ".join(match.group(2))
         return f"{whole} point {digits}"
 
+    def division_to_speech(match):
+        left = match.group(1)
+        right = match.group(2)
+        return f"{left} divided by {right}"
 
-def division_to_speech(match):
-    left = match.group(1)
-    right = match.group(2)
-    return f"{left} divided by {right}"
+    # Decimal point: 0.63636 -> 0 point 6 3 6 3 6.
+    value = re.sub(
+        r"(?<![\w.])(-?\d+)\.(\d+)(?![\w.])",
+        decimal_to_speech,
+        value,
+    )
 
-
-# 0.63636 -> zero point six three six three six
-value = re.sub(
-    r"(?<![\w.])(-?\d+)\.(\d+)(?![\w.])",
-    decimal_to_speech,
-    value
-)
-
-# 7 / 11 -> 7 divided by 11
-value = re.sub(
-    r"(?<![\w/])(-?\d+)\s*/\s*(-?\d+)(?![\w/])",
-    division_to_speech,
-    value
-)
+    # Numeric division: 7 / 11 -> 7 divided by 11. URLs and paths do not
+    # match because they do not have numeric operands on both sides.
+    value = re.sub(
+        r"(?<![\w/])(-?\d+)\s*/\s*(-?\d+)(?![\w/])",
+        division_to_speech,
+        value,
+    )
 
     # Remove delimiters first, then expand the structures most likely to come
     # from OCR of a textbook or worksheet.
-value = value.replace("$$", " ").replace("$", " ")
-value = re.sub(r"\\text\s*\{([^{}]*)\}", r"\1", value)
-value = re.sub(
-    r"\\frac\s*\{1\}\s*\{2\}\s*([A-Za-z])",
-    r"one half times \1",
-    value
-)
+    value = value.replace("$$", " ").replace("$", " ")
+    value = re.sub(r"\\text\s*\{([^{}]*)\}", r"\1", value)
+    value = re.sub(
+        r"\\frac\s*\{1\}\s*\{2\}\s*([A-Za-z])",
+        r"one half times \1",
+        value,
+    )
+    value = re.sub(
+        r"\\frac\s*\{1\}\s*\{2\}",
+        "one half",
+        value,
+    )
+    value = re.sub(
+        r"\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}",
+        r"\1 over \2",
+        value,
+    )
+    value = re.sub(r"\\sqrt\s*\{([^{}]*)\}", r"square root of \1", value)
+    value = re.sub(
+        r"([A-Za-z])_\{?([A-Za-z0-9+\-]+)\}?",
+        r"\1 subscript \2",
+        value,
+    )
+    value = re.sub(r"([A-Za-z0-9])\^\{?2\}?", r"\1 squared", value)
+    value = re.sub(
+        r"([A-Za-z0-9])\^\{?([+\-]?[0-9]+)\}?",
+        r"\1 to the power of \2",
+        value,
+    )
 
-value = re.sub(
-    r"\\frac\s*\{1\}\s*\{2\}",
-    "one half",
-    value
-)
-
-value = re.sub(
-    r"\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}",
-    r"\1 over \2",
-    value
-)
-value = re.sub(r"\\sqrt\s*\{([^{}]*)\}", r"square root of \1", value)
-value = re.sub(r"([A-Za-z])_\{?([A-Za-z0-9+\-]+)\}?", r"\1 subscript \2", value)
-value = re.sub(r"([A-Za-z0-9])\^\{?2\}?", r"\1 squared", value)
-value = re.sub(r"([A-Za-z0-9])\^\{?([+\-]?[0-9]+)\}?", r"\1 to the power of \2", value)
-
-for command, spoken in sorted(_LATEX_SPEECH.items(), key=lambda item: -len(item[0])):
-    value = re.sub(r"\\" + re.escape(command) + r"\b", spoken, value)
+    for command, spoken in sorted(
+        _LATEX_SPEECH.items(), key=lambda item: -len(item[0])
+    ):
+        value = re.sub(r"\\" + re.escape(command) + r"\b", spoken, value)
 
     # Strip any remaining LaTeX command without allowing a raw backslash or a
     # command name such as "varepsilon" to reach the TTS model.
     value = re.sub(r"\\([A-Za-z]+)", r"\1", value)
     value = value.replace("{", " ").replace("}", " ")
-    for symbol, spoken in _UNICODE_MATH_SPEECH.items():
+
+    extra_symbols = {
+        "½": " one half ",
+        "⅜": " three eighths ",
+        "§": " section ",
+        "©": " copyright ",
+        "™": " trademark ",
+    }
+    for symbol, spoken in {**_UNICODE_MATH_SPEECH, **extra_symbols}.items():
         value = value.replace(symbol, spoken)
 
     # Markdown/table remnants should never be spoken literally.
     value = value.replace("|", " ")
     value = re.sub(r"[ \t]+", " ", value)
     value = re.sub(r"\n{3,}", "\n\n", value)
-    symbols = {
-    "≤": " less than or equal to ",
-    "≥": " greater than or equal to ",
-    "≠": " not equal to ",
-    "∞": " infinity ",
-    "½": " one half ",
-    "⅜": " three eighths ",
-    "§": " section ",
-    "©": " copyright ",
-    "™": " trademark ",
-}
-
-    for symbol, spoken in symbols.items():
-        text = text.replace(symbol, spoken)
-    text = text.replace(r"\varepsilon", "epsilon")
-    text = text.replace(r"\Delta", "delta")
-    text = text.replace(r"\lambda", "lambda")
-    text = text.replace(r"\leq", "less than or equal to")
-    text = text.replace(r"\infty", "infinity")
     return value.strip()
 
 
@@ -2007,3 +2003,6 @@ _restore()
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("backend:app", host="0.0.0.0", port=PORT, workers=1)
+
+
+
