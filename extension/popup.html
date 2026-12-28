@@ -18,13 +18,17 @@
     button.voice { display: flex; justify-content: space-between; align-items: center; }
     .voice-meta { color: #9ca3af; font-size: 11px; }
     #status { min-height: 18px; color: #9ca3af; margin-top: 10px; line-height: 1.35; }
+    #progress-wrap { display: none; margin-top: 12px; }
+    .progress-row { display: flex; justify-content: space-between; gap: 8px; color: #9ca3af; font-size: 11px; margin-bottom: 6px; }
+    .progress-track { height: 6px; border-radius: 999px; overflow: hidden; background: #252d39; }
+    #progress-fill { width: 0%; height: 100%; border-radius: 999px; background: linear-gradient(90deg,#4d96ff,#c77dff,#ff6b6b); }
     .section { border-top: 1px solid #252d39; margin-top: 15px; padding-top: 12px; }
     .empty { color: #9ca3af; padding: 8px 0; }
   </style>
 </head>
 <body>
   <h1>Soundbite Reader</h1>
-  <p>Highlight text on a webpage, choose a saved voice, and Soundbite will read it through your open, logged-in GPU tab.</p>
+  <p>Highlight webpage text, or open a direct PDF and choose a saved voice. Soundbite reads it through your open, logged-in GPU tab; scanned PDF pages use OCR.</p>
 
   <label for="soundbite-url">Soundbite tab URL</label>
   <input id="soundbite-url" type="url" placeholder="https://your-space.hf.space">
@@ -33,6 +37,10 @@
   <div class="section">
     <button id="refresh">refresh saved voices</button>
     <div id="voices"><div class="empty">save your Soundbite URL, then refresh</div></div>
+  </div>
+  <div id="progress-wrap">
+    <div class="progress-row"><span id="progress-label">generating…</span><span id="progress-pct">0%</span></div>
+    <div class="progress-track"><div id="progress-fill"></div></div>
   </div>
   <div id="status"></div>
 
