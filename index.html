@@ -1392,6 +1392,10 @@ window.addEventListener('message', async function(event){
     try{
       const encoded=String(message.pdfBase64||'');
       if(!encoded)throw new Error('The PDF could not be transferred from the browser.');
+      // Set this before extraction so the extension can see PDF/OCR progress,
+      // not only the later TTS-generation progress.
+      extensionPlaybackRequestId=message.requestId;
+      extensionProgress(0,1,'preparing');
       const binary=atob(encoded);
       const bytes=new Uint8Array(binary.length);
       for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
@@ -1400,6 +1404,7 @@ window.addEventListener('message', async function(event){
       const text=await extractPDF(file);
       await startExtensionSpeech(message.requestId,text,message.voiceId);
     }catch(e){
+      extensionProgress(0,1,'error',e.message);
       extensionReply(message.requestId,false,{error:'Could not read PDF: '+e.message});
     }
   }
@@ -1483,36 +1488,100 @@ async function extractPDF(file) {
       const content = await page.getTextContent();
       return {
         pageNumber,
-        text: content.items.map(item => item.str).join(' ').replace(/\s+/g, ' ').trim()
+        text: extractPDFTextContent(content)
       };
     }));
     pages.push(...batch);
+    extensionProgress(Math.min(numbers[numbers.length - 1], pdf.numPages), pdf.numPages, 'extracting');
   }
 
-  const scannedPages = pages.filter(page => page.text.length < 24);
+  // A tiny text layer is usually a scanned page with a title, a stray header,
+  // or an unusable hidden layer. OCR those pages instead of trusting the old
+  // 24-character cutoff.
+  const scannedPages = pages.filter(page => pdfPageNeedsOCR(page.text));
   if (scannedPages.length) {
-    setExtractStatus('OCR ' + scannedPages.length + ' scanned page' + (scannedPages.length === 1 ? '' : 's') + '…');
-    const ocrForm = new FormData();
-    for (const pageInfo of scannedPages) {
-      const page = await pdf.getPage(pageInfo.pageNumber);
-      const viewport = page.getViewport({ scale: 1.5 });
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.ceil(viewport.width);
-      canvas.height = Math.ceil(viewport.height);
-      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-      const png = await new Promise((resolve, reject) => {
-        canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not render PDF page.')), 'image/png');
+    const ocrBatchSize = 3;
+    for (let start = 0; start < scannedPages.length; start += ocrBatchSize) {
+      const batchPages = scannedPages.slice(start, start + ocrBatchSize);
+      setExtractStatus('OCR pages ' + batchPages[0].pageNumber + '–' + batchPages[batchPages.length - 1].pageNumber + ' of ' + pdf.numPages + '…');
+      const rendered = await Promise.all(batchPages.map(async pageInfo => {
+        const page = await pdf.getPage(pageInfo.pageNumber);
+        // A 2x render gives OCR more character detail than the previous 1.5x
+        // render while remaining reasonable for a T4/API upload.
+        const viewport = page.getViewport({ scale: 2.0 });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+        const image = await new Promise((resolve, reject) => {
+          canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not render PDF page.')), 'image/jpeg', 0.92);
+        });
+        page.cleanup();
+        return { pageInfo, image };
+      }));
+
+      const ocrForm = new FormData();
+      rendered.forEach(({pageInfo, image}) => {
+        ocrForm.append('files', image, file.name + '-page-' + pageInfo.pageNumber + '.jpg');
       });
-      ocrForm.append('files', png, file.name + '-page-' + pageInfo.pageNumber + '.png');
+      const ocrRes = await fetch(API_BASE + '/api/ocr', { method: 'POST', body: ocrForm });
+      if (!ocrRes.ok) throw new Error(await ocrRes.text());
+      const ocrData = await ocrRes.json();
+      const ocrTexts = Array.isArray(ocrData.texts) ? ocrData.texts : [ocrData.text || ''];
+      rendered.forEach(({pageInfo}, index) => {
+        pageInfo.text = normalizeExtractedPDFText(String(ocrTexts[index] || ''));
+      });
+      extensionProgress(
+        Math.min(pdf.numPages, batchPages[batchPages.length - 1].pageNumber),
+        pdf.numPages,
+        'extracting'
+      );
     }
-    const ocrRes = await fetch(API_BASE + '/api/ocr', { method: 'POST', body: ocrForm });
-    if (!ocrRes.ok) throw new Error(await ocrRes.text());
-    const ocrData = await ocrRes.json();
-    const ocrTexts = Array.isArray(ocrData.texts) ? ocrData.texts : [ocrData.text || ''];
-    scannedPages.forEach((pageInfo, index) => { pageInfo.text = String(ocrTexts[index] || ''); });
   }
 
-  return pages.map(page => page.text).filter(Boolean).join('\n\n');
+  return pages.map(page => normalizeExtractedPDFText(page.text)).filter(Boolean).join('\n\n');
+}
+
+function extractPDFTextContent(content) {
+  const items = Array.isArray(content?.items) ? content.items : [];
+  const lines = [];
+  let current = '';
+
+  // TextItem.hasEOL is much more useful than flattening every item with a
+  // space: it preserves headings, paragraphs, lists, and table-row boundaries.
+  for (const item of items) {
+    const piece = String(item?.str || '').replace(/\s+/g, ' ').trim();
+    if (piece) {
+      const needsSpace = current &&
+        !/[\s([{/$-]$/.test(current) &&
+        !/^[,.;:!?%)\]}]/.test(piece);
+      if (needsSpace) current += ' ';
+      current += piece;
+    }
+    if (item?.hasEOL && current) {
+      lines.push(current);
+      current = '';
+    }
+  }
+  if (current) lines.push(current);
+  return normalizeExtractedPDFText(lines.join('\n'));
+}
+
+function normalizeExtractedPDFText(text) {
+  return String(text || '')
+    .replace(/([A-Za-z])-[ \t]*\n(?=[a-z])/g, '$1')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function pdfPageNeedsOCR(text) {
+  const value = normalizeExtractedPDFText(text);
+  if (!value) return true;
+  const words = value.match(/[A-Za-zÀ-ÖØ-öø-ÿ0-9]{2,}/g) || [];
+  const replacementMarks = (value.match(/[�]/g) || []).length;
+  const compactLength = value.replace(/\s/g, '').length;
+  return compactLength < 64 || words.length < 10 || replacementMarks > 2;
 }
 
 async function extractDocx(file) {
