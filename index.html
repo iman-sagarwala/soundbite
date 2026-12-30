@@ -266,9 +266,6 @@ footer { position:relative; z-index:1; text-align:center; padding:3rem 1.5rem; b
 
 
 
-#adlib-toggle:hover { color: var(--text2); border-color: var(--border2); }
-#adlib-toggle:has(input:checked) { color: var(--text); border-color: rgba(199,125,255,0.4); background: rgba(199,125,255,0.06); }
-
 .intent-input { font-family:'DM Sans',sans-serif; font-size:11px; width:100%;
   background:transparent; border:none; border-top:1px solid var(--border);
   padding:7px 0 2px; color:var(--text2); margin-top:7px; resize:none; min-height:24px; line-height:1.4; }
@@ -357,10 +354,6 @@ footer { position:relative; z-index:1; text-align:center; padding:3rem 1.5rem; b
 
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
       <button id="tts-play-btn" style="font-family:'DM Sans',sans-serif;font-size:13px;font-weight:700;padding:11px 28px;border-radius:8px;border:none;background:#fff;color:#000;cursor:pointer;transition:opacity 0.15s;">▶ play</button>
-      <label id="adlib-toggle" style="display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--text3);cursor:pointer;user-select:none;padding:8px 12px;border-radius:8px;border:1px solid var(--border);background:transparent;transition:all 0.13s;margin-left:auto;" title="Rewrite text in the speaker's conversational style before reading">
-        <input type="checkbox" id="adlib-checkbox" style="margin:0;cursor:pointer;">
-        <span>✨ adlib personality</span>
-      </label>
       <button id="tts-clear-btn" onclick="document.getElementById('tts-input').value='';document.getElementById('extract-status').textContent=''" style="font-family:'DM Sans',sans-serif;font-size:12px;font-weight:500;padding:10px 18px;border-radius:8px;border:1px solid rgba(255,255,255,0.1);background:transparent;color:rgba(255,255,255,0.4);cursor:pointer;transition:all 0.15s;">clear</button>
     </div>
 
@@ -391,11 +384,6 @@ footer { position:relative; z-index:1; text-align:center; padding:3rem 1.5rem; b
       <div class="ic-num">01</div>
       <div class="ic-title">voice that feels human</div>
       <div class="ic-body">Clone any real voice from recordings. Not a preset — the actual cadence, rhythm, and character of a specific person.</div>
-    </div>
-    <div class="impact-card" style="--accent:linear-gradient(90deg,#4d96ff,#6bcb77)">
-      <div class="ic-num">02</div>
-      <div class="ic-title">personality, not just sound</div>
-      <div class="ic-body">Turn on adlib and the text gets rewritten in their speaking style first — so the voice doesn't just sound like them, it reads like them.</div>
     </div>
     <div class="impact-card" style="--accent:linear-gradient(90deg,#c77dff,#ff6b6b)">
       <div class="ic-num">03</div>
@@ -1229,27 +1217,6 @@ ttsPlayBtn.addEventListener('click', async () => {
   ttsPlaybackBlocked=false;
   let done=0, total=0;
 
-  try {
-    // ── if adlib personality is on, rewrite the text via Claude first ──
-    let inputText = text;
-    const adlibOn = document.getElementById('adlib-checkbox')?.checked;
-    if (adlibOn) {
-      try {
-        ttsStatus.textContent = 'rewriting in voice personality…';
-        const rForm = new FormData();
-        rForm.append('text', text);
-        rForm.append('voice_id', voiceId);
-        const rRes = await fetch(API_BASE + '/api/rewrite', {
-          method: 'POST', body: rForm
-        });
-        if (!rRes.ok) throw new Error('rewrite failed: ' + (await rRes.text()));
-        inputText = (await rRes.json()).text || text;
-      } catch (e) {
-        ttsStatus.textContent = '✗ adlib failed, reading original — ' + e.message;
-        console.error(e);
-        inputText = text;
-      }
-    }
 
     const cForm = new FormData();
     cForm.append('text', inputText);
